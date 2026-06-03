@@ -1,0 +1,88 @@
+syntax = "proto3";
+
+package renderframe;
+
+option java_package = "net.sf.robocode.ui.renderframe.proto";
+option java_multiple_files = true;
+
+message RenderFrame {
+  int32 round = 1;
+  int32 turn = 2;
+  int32 battlefield_width = 3;
+  int32 battlefield_height = 4;
+  int32 view_width = 5;
+  int32 view_height = 6;
+  int32 sentry_border_size = 7;
+  RenderOptions render_options = 8;
+  repeated RobotSnapshot robots = 9;
+  repeated BulletSnapshot bullets = 10;
+}
+
+message RenderOptions {
+  bool draw_robot_name = 1;
+  bool draw_robot_energy = 2;
+  bool draw_scan_arcs = 3;
+  bool draw_ground = 4;
+  bool draw_explosions = 5;
+  bool draw_explosion_debris = 6;
+  bool draw_sentry_border = 7;
+  bool force_bullet_color = 8;
+}
+
+message RobotSnapshot {
+  int32 robot_index = 1;
+  int32 team_index = 2;
+  int32 contestant_index = 3;
+  string name = 4;
+  string short_name = 5;
+  string very_short_name = 6;
+  string team_name = 7;
+  int32 state = 8;
+  double energy = 9;
+  double velocity = 10;
+  double body_heading = 11;
+  double gun_heading = 12;
+  double radar_heading = 13;
+  double gun_heat = 14;
+  double x = 15;
+  double y = 16;
+  int32 body_color = 17;
+  int32 gun_color = 18;
+  int32 radar_color = 19;
+  int32 scan_color = 20;
+  bool is_droid = 21;
+  bool is_sentry_robot = 22;
+
+  double scan_arc_x = 30;
+  double scan_arc_y = 31;
+  double scan_arc_width = 32;
+  double scan_arc_height = 33;
+  double scan_arc_angle_start = 34;
+  double scan_arc_angle_extent = 35;
+  int32 scan_arc_type = 36;
+}
+
+message BulletSnapshot {
+  int32 bullet_id = 1;
+  int32 owner_index = 2;
+  int32 victim_index = 3;
+  int32 state = 4;
+  double x = 5;
+  double y = 6;
+  double paint_x = 7;
+  double paint_y = 8;
+  double power = 9;
+  int32 color = 10;
+  double heading = 11;
+  int32 frame = 12;
+  bool is_explosion = 13;
+  int32 explosion_image_index = 14;
+}
+
+message RenderAck {
+  bool ok = 1;
+}
+
+service RenderPipeline {
+  rpc SendFrame(RenderFrame) returns (RenderAck) {}
+}

@@ -15,6 +15,13 @@ dependencies {
     runtimeOnly(libs.bcel)
 
     runtimeOnly(libs.picocontainer)
+
+    // Runtime dependencies needed by robocode.ui's render-frame gRPC client.
+    runtimeOnly(libs.protobuf.java)
+    runtimeOnly(libs.grpc.netty.shaded)
+    runtimeOnly(libs.grpc.protobuf)
+    runtimeOnly(libs.grpc.stub)
+    runtimeOnly(libs.javax.annotation)
 }
 
 tasks {
@@ -143,6 +150,9 @@ tasks {
         dependsOn(copyRobocodeSoundLib)
         dependsOn(copyRobocodeUiLib)
         dependsOn(copyRobocodeUiEditorLib)
+
+        dependsOn(project(":robocode.samples").tasks.named("copyContent"))
+        dependsOn(project(":robocode.samples").tasks.named("copyRobotClasses"))
 
         dependsOn(copyContent)
         dependsOn(copyExternalLibs)

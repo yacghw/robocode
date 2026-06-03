@@ -23,5 +23,5 @@ set J2D_D3D=true
 rem set J2D_TRACE_LEVEL=4
 
 @rem Set the Direct3D rasterizer to one of the following: ref, rgb, hal, or tnl
-@rem Use ref to use the rasterizer from Microsoft
-set J2D_D3D_RASTERIZER=ref
+@rem Do not force the Microsoft reference rasterizer by default; it is software based and can be extremely slow.
+rem set J2D_D3D_RASTERIZER=ref

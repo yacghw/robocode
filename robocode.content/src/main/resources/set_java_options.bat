@@ -12,8 +12,12 @@
 @rem Extract Java version
 @rem ------------------------------------------------------
 
-@rem Extract Java version from `java -version` command
-for /f "tokens=4" %%v in ('java -fullversion 2^>^&1 1^>nul') do set JAVA_VERSION=%%v
+if not defined JAVA_CMD set "JAVA_CMD=java"
+
+if defined JAVA_MAJOR_VERSION goto java_version_detected
+
+@rem Extract Java version from the selected Java command
+for /f "tokens=4" %%v in ('"%JAVA_CMD%" -fullversion 2^>^&1 1^>nul') do set JAVA_VERSION=%%v
 
 @rem Remove double quotes from Java version
 set JAVA_VERSION=%JAVA_VERSION:"=%
@@ -25,6 +29,8 @@ for /f "tokens=1 delims=+" %%v in ("%JAVA_VERSION%") do set JAVA_VERSION_PART=%%
 @rem Extract Java major version from the resulting JAVA_VERSION_PART
 for /f "tokens=1 delims=." %%v in ("%JAVA_VERSION_PART%") do set JAVA_MAJOR_VERSION=%%v
 if %JAVA_MAJOR_VERSION% == 1 for /f "delims=. tokens=2" %%v in ("%JAVA_VERSION_PART%") do set JAVA_MAJOR_VERSION=%%v
+
+:java_version_detected
 
 @rem Print out Java version being used
 echo Robocode is running on Java %JAVA_MAJOR_VERSION%
