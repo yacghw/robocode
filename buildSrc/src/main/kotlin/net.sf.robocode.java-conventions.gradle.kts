@@ -18,13 +18,14 @@ repositories {
 
 java {
     toolchain {
-        languageVersion.set(JavaLanguageVersion.of(8))
+        languageVersion.set(JavaLanguageVersion.of(11))
     }
 }
 
 tasks {
     withType<JavaCompile> {
         options.encoding = "UTF-8"
+        options.release.set(8)
     }
 }
 

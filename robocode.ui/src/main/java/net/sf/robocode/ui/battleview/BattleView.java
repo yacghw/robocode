@@ -28,6 +28,8 @@ import robocode.control.snapshot.IBulletSnapshot;
 import robocode.control.snapshot.IRobotSnapshot;
 import robocode.control.snapshot.ITurnSnapshot;
 
+import net.sf.robocode.ui.renderframe.proto.RenderFrame;
+
 import java.awt.*;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
@@ -100,12 +102,19 @@ public class BattleView extends Canvas {
 	private IGraphicsProxy[] robotGraphics;
 	private AffineTransform identityTx = new AffineTransform();
 
+	// gRPC render frame forwarding
+	private final RenderFrameBuilder renderFrameBuilder;
+	private final RenderFrameGrpcClient renderFrameClient;
+
 	public BattleView(ISettingsManager properties, IWindowManager windowManager, IImageManager imageManager) {
 		this.properties = properties;
 		this.windowManager = (IWindowManagerExt) windowManager;
 		this.imageManager = imageManager; 
 
 		battleField = new BattleField(800, 600);
+
+		renderFrameBuilder = new RenderFrameBuilder(properties);
+		renderFrameClient = new RenderFrameGrpcClient();
 
 		new BattleObserver(windowManager);
 
@@ -172,6 +181,9 @@ public class BattleView extends Canvas {
 				Graphics2D g2 = (Graphics2D) bufferStrategy.getDrawGraphics();
 
 				if (g2 != null) {
+					// Send render frame data to external 3D pipeline before drawing.
+					sendRenderFrame(snapshot);
+
 					do {
 						try {
 							g2.setRenderingHints(renderingHints);
@@ -201,6 +213,18 @@ public class BattleView extends Canvas {
 
 		renderingHints = props.getRenderingHints();
 		numBuffers = props.getOptionsRenderingNoBuffers();
+	}
+
+	private void sendRenderFrame(ITurnSnapshot snapshot) {
+		if (!renderFrameClient.isEnabled()) {
+			return;
+		}
+		try {
+			RenderFrame frame = renderFrameBuilder.build(snapshot, battleRules, getWidth(), getHeight());
+			renderFrameClient.sendFrameAsync(frame);
+		} catch (Exception e) {
+			// Silently ignore - rendering must not be interrupted
+		}
 	}
 
 	private void reinitialize() {
@@ -686,12 +710,16 @@ public class BattleView extends Canvas {
 			super.onBattleStarted(event);
 
 			robotGraphics = new IGraphicsProxy[event.getRobotsCount()];
+
+			renderFrameClient.setEnabled(true);
 		}
 
 		@Override
 		public void onBattleFinished(BattleFinishedEvent event) {
 			super.onBattleFinished(event);
 			robotGraphics = null;
+
+			renderFrameClient.setEnabled(false);
 		}
 
 		public void onTurnEnded(final TurnEndedEvent event) {
