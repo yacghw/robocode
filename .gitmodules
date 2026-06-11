@@ -1,0 +1,4 @@
+[submodule "rcvulkand"]
+	path = rcvulkand
+	url = https://github.com/yacghw/rcvulkand.git
+	branch = panama-native

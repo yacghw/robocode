@@ -105,6 +105,7 @@ public class BattleView extends Canvas {
 	// gRPC render frame forwarding
 	private final RenderFrameBuilder renderFrameBuilder;
 	private final RenderFrameGrpcClient renderFrameClient;
+	private final PanamaVulkanBattleRenderer panamaVulkanBattleRenderer;
 
 	public BattleView(ISettingsManager properties, IWindowManager windowManager, IImageManager imageManager) {
 		this.properties = properties;
@@ -115,6 +116,7 @@ public class BattleView extends Canvas {
 
 		renderFrameBuilder = new RenderFrameBuilder(properties);
 		renderFrameClient = new RenderFrameGrpcClient();
+		panamaVulkanBattleRenderer = new PanamaVulkanBattleRenderer();
 
 		new BattleObserver(windowManager);
 
@@ -178,25 +180,43 @@ public class BattleView extends Canvas {
 
 		if (bufferStrategy != null) {
 			try {
-				Graphics2D g2 = (Graphics2D) bufferStrategy.getDrawGraphics();
+				RenderFrame frame = null;
+				if (renderFrameClient.isEnabled()) {
+					frame = buildRenderFrame(snapshot, getWidth(), getHeight());
+				}
 
-				if (g2 != null) {
-					// Send render frame data to external 3D pipeline before drawing.
-					sendRenderFrame(snapshot);
+				// Send render frame data to external 3D pipeline before drawing.
+				sendRenderFrame(frame);
 
-					do {
+				BufferedImage nativeFrame = null;
+				if (panamaVulkanBattleRenderer.isConfiguredEnabled()) {
+					int nativeWidth = nativeSurfaceWidth();
+					int nativeHeight = nativeSurfaceHeight();
+					RenderFrame nativeRenderFrame = buildRenderFrame(snapshot, nativeWidth, nativeHeight);
+					if (nativeRenderFrame != null) {
+						nativeFrame = panamaVulkanBattleRenderer.render(nativeRenderFrame);
+					}
+				}
+
+				do {
+					Graphics2D g2 = (Graphics2D) bufferStrategy.getDrawGraphics();
+					if (g2 != null) {
 						try {
 							g2.setRenderingHints(renderingHints);
-	
-							drawBattle(g2, snapshot);
+
+							if (nativeFrame != null) {
+								drawNativeBattle(g2, snapshot, nativeFrame);
+							} else {
+								drawBattle(g2, snapshot);
+							}
 						} finally {
 							g2.dispose();
 						}
-						bufferStrategy.show();
-					} while (bufferStrategy.contentsLost());
+					}
+					bufferStrategy.show();
+				} while (bufferStrategy.contentsLost());
 	
-					Toolkit.getDefaultToolkit().sync(); // Update like... now!
-				}
+				Toolkit.getDefaultToolkit().sync(); // Update like... now!
 			} catch (NullPointerException e) {}
 		}
 	}
@@ -215,12 +235,30 @@ public class BattleView extends Canvas {
 		numBuffers = props.getOptionsRenderingNoBuffers();
 	}
 
-	private void sendRenderFrame(ITurnSnapshot snapshot) {
-		if (!renderFrameClient.isEnabled()) {
+	private RenderFrame buildRenderFrame(ITurnSnapshot snapshot, int viewWidth, int viewHeight) {
+		if (!renderFrameClient.isEnabled() && !panamaVulkanBattleRenderer.isConfiguredEnabled()) {
+			return null;
+		}
+		try {
+			return renderFrameBuilder.build(snapshot, battleRules, viewWidth, viewHeight);
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	private int nativeSurfaceWidth() {
+		return max(1, (int) round(scale * battleField.getWidth()));
+	}
+
+	private int nativeSurfaceHeight() {
+		return max(1, (int) round(scale * battleField.getHeight()));
+	}
+
+	private void sendRenderFrame(RenderFrame frame) {
+		if (frame == null || !renderFrameClient.isEnabled()) {
 			return;
 		}
 		try {
-			RenderFrame frame = renderFrameBuilder.build(snapshot, battleRules, getWidth(), getHeight());
 			renderFrameClient.sendFrameAsync(frame);
 		} catch (Exception e) {
 			// Silently ignore - rendering must not be interrupted
@@ -230,6 +268,7 @@ public class BattleView extends Canvas {
 	private void reinitialize() {
 		initialized = false;
 		bufferStrategy = null;
+		panamaVulkanBattleRenderer.deactivate();
 	}
 
 	private void initialize() {
@@ -363,6 +402,41 @@ public class BattleView extends Canvas {
 		graphicsState.restore(g);
 	}
 
+	private void drawNativeBattle(Graphics2D g, ITurnSnapshot snapShot, BufferedImage nativeFrame) {
+		// Save the graphics state
+		graphicsState.save(g);
+
+		// Reset transform
+		g.setTransform(identityTx);
+
+		// Reset clip
+		g.setClip(null);
+
+		// Clear canvas
+		g.setColor(CANVAS_BG_COLOR);
+		g.fillRect(0, 0, getWidth(), getHeight());
+
+		int fieldWidth = nativeFrame.getWidth();
+		int fieldHeight = nativeFrame.getHeight();
+
+		// Calculate border space
+		double dx = (getWidth() - fieldWidth) / 2.0;
+		double dy = (getHeight() - fieldHeight) / 2.0;
+
+		g.drawImage(nativeFrame, (int) round(dx), (int) round(dy), fieldWidth, fieldHeight, null);
+
+		if (snapShot != null) {
+			AffineTransform at = new AffineTransform(identityTx);
+			at.concatenate(AffineTransform.getTranslateInstance(round(dx), round(dy)));
+			g.setTransform(at);
+			g.setClip(0, 0, fieldWidth, fieldHeight);
+			drawNativeText(g, snapShot, fieldWidth, fieldHeight);
+		}
+
+		// Restore the graphics state
+		graphicsState.restore(g);
+	}
+
 	private void drawGround(Graphics2D g) {
 		if (drawGround) {
 			// Create pre-rendered ground image if it is not available
@@ -481,6 +555,101 @@ public class BattleView extends Canvas {
 				}
 			}
 		}
+	}
+
+	private void drawNativeText(Graphics2D g, ITurnSnapshot snapShot, int frameWidth, int frameHeight) {
+		final Shape savedClip = g.getClip();
+
+		g.setClip(0, 0, frameWidth, frameHeight);
+
+		Font nativeFont = new Font("Dialog", Font.PLAIN, 10);
+		FontMetrics nativeFontMetrics = g.getFontMetrics(nativeFont);
+		int textOffset = max(nativeFontMetrics.getHeight(), (int) round(
+				ROBOT_TEXT_Y_OFFSET * frameHeight / (double) battleField.getHeight()));
+
+		for (IRobotSnapshot robotSnapshot : snapShot.getRobots()) {
+			if (robotSnapshot.getState().isDead()) {
+				continue;
+			}
+
+			Point2D.Double point = projectNativeBattlePoint(
+					robotSnapshot.getX(), robotSnapshot.getY(), frameWidth, frameHeight);
+			int x = (int) round(point.x);
+			int y = (int) round(point.y);
+
+			if (drawRobotEnergy) {
+				g.setColor(Color.white);
+				int ll = (int) robotSnapshot.getEnergy();
+				int rl = (int) ((robotSnapshot.getEnergy() - ll + .001) * 10.0);
+
+				if (rl == 10) {
+					rl = 9;
+				}
+				String energyString = ll + "." + rl;
+
+				if (robotSnapshot.getEnergy() == 0 && robotSnapshot.getState().isAlive()) {
+					energyString = "Disabled";
+				}
+				centerStringInFrame(g, energyString, x, y - textOffset - nativeFontMetrics.getHeight() / 2,
+						frameWidth, frameHeight, nativeFont, nativeFontMetrics);
+			}
+			if (drawRobotName) {
+				g.setColor(Color.white);
+				centerStringInFrame(g, nativeRobotName(robotSnapshot), x,
+						y + textOffset + nativeFontMetrics.getHeight() / 2,
+						frameWidth, frameHeight, nativeFont, nativeFontMetrics);
+			}
+		}
+
+		g.setClip(savedClip);
+	}
+
+	private Point2D.Double projectNativeBattlePoint(double x, double y, int frameWidth, int frameHeight) {
+		double arenaWidth = max(1.0, battleField.getWidth());
+		double arenaHeight = max(1.0, battleField.getHeight());
+		double screenX = frameWidth * (x / arenaWidth);
+		double screenY = frameHeight * (1.0 - y / arenaHeight);
+
+		return new Point2D.Double(screenX, screenY);
+	}
+
+	private String nativeRobotName(IRobotSnapshot robotSnapshot) {
+		String name = robotSnapshot.getShortName();
+
+		if (name == null || name.length() == 0) {
+			name = robotSnapshot.getName();
+		}
+		return name;
+	}
+
+	private void centerStringInFrame(Graphics2D g, String s, int x, int y, int frameWidth, int frameHeight,
+			Font font, FontMetrics fm) {
+		if (s == null || s.length() == 0) {
+			return;
+		}
+
+		g.setFont(font);
+
+		int width = fm.stringWidth(s);
+		int height = fm.getHeight();
+		int descent = fm.getDescent();
+
+		double left = x - width / 2.0;
+		double top = y - height / 2.0;
+		double maxLeft = frameWidth - width;
+		double maxTop = frameHeight - height;
+
+		if (maxLeft < 0) {
+			left = 0;
+		} else {
+			left = min(max(left, 0.0), maxLeft);
+		}
+		if (maxTop < 0) {
+			top = 0;
+		} else {
+			top = min(max(top, 0.0), maxTop);
+		}
+		g.drawString(s, (int) (left + 0.5), (int) (top + height - descent + 0.5));
 	}
 
 	private void drawText(Graphics2D g, ITurnSnapshot snapShot) {
@@ -720,6 +889,7 @@ public class BattleView extends Canvas {
 			robotGraphics = null;
 
 			renderFrameClient.setEnabled(false);
+			panamaVulkanBattleRenderer.deactivate();
 		}
 
 		public void onTurnEnded(final TurnEndedEvent event) {

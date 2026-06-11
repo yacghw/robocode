@@ -42,6 +42,44 @@ tasks {
         into("../.sandbox/libs")
     }
 
+    val copyRcvulkandRuntime by registering(Copy::class) {
+        val rendererRoot = project.layout.projectDirectory.dir("../rcvulkand")
+        val nativeDirs = listOf(
+            "build",
+            "build/Debug",
+            "build/Release",
+            "build-mingw",
+            "build-mingw/Debug",
+            "build-mingw/Release",
+            "build-default",
+            "build-default/Debug",
+            "build-default/Release"
+        )
+
+        nativeDirs.forEach { nativeDir ->
+            from(rendererRoot.dir(nativeDir)) {
+                include("rcvulkand.dll", "librcvulkand.dll")
+            }
+        }
+        from(rendererRoot) {
+            include("armpincer/**", "shaders/**")
+        }
+        from(project(":robocode.ui").layout.projectDirectory.dir("src/main/resources/net/sf/robocode/ui/images/ground/blue_metal")) {
+            include("blue_metal_*.png")
+            into("ground/blue_metal")
+        }
+        into("../.sandbox/rcvulkand")
+    }
+
+    val copyRcvulkandWorkingDirectoryShaders by registering(Copy::class) {
+        val rendererRoot = project.layout.projectDirectory.dir("../rcvulkand")
+
+        from(rendererRoot.dir("shaders")) {
+            include("*.slang", "*.spv")
+        }
+        into("../.sandbox/shaders")
+    }
+
     val copyCompilers by registering(Copy::class) {
         from({
             configurations.runtimeClasspath.get().filter {
@@ -156,6 +194,8 @@ tasks {
 
         dependsOn(copyContent)
         dependsOn(copyExternalLibs)
+        dependsOn(copyRcvulkandRuntime)
+        dependsOn(copyRcvulkandWorkingDirectoryShaders)
         dependsOn(copyCompilers)
     }
 
